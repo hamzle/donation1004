@@ -19,6 +19,13 @@ export async function currentUser() {
   return user;
 }
 
+export async function accessToken() {
+  const supabase = await getClient();
+  const { data: { session }, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return session?.access_token || null;
+}
+
 export async function signUp(email, password, nickname) {
   const supabase = await getClient();
   const { data, error } = await supabase.auth.signUp({

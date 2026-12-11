@@ -1,10 +1,15 @@
 {
+  "functions": [
+    { "source": "functions", "codebase": "default" }
+  ],
   "hosting": {
     "public": ".",
     "ignore": [
       "firebase.json",
       ".firebaserc",
       "**/.*",
+      ".git/**",
+      ".vscode/**",
       "**/node_modules/**",
       "src/**",
       "supabase/**",
@@ -17,8 +22,12 @@
     "headers": [
       {
         "source": "**/*.js",
-        "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       }
+    ],
+    "rewrites": [
+      { "source": "/api/playmcp/plan", "function": { "functionId": "playmcpPlan", "region": "asia-northeast3" } },
+      { "source": "/api/pharmacies", "function": { "functionId": "pharmacies", "region": "asia-northeast3" } }
     ]
   }
 }

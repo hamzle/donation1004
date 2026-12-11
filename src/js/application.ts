@@ -1,15 +1,15 @@
 import { drawMaps as paintCourseMaps } from './map-canvas.js';
-import { checkConditions, parseIntent, selectSample } from './course-planner.js';
-import { currentUser, profile, signIn, signOut, signUp } from './auth-client.js';
+import { checkConditions, parseIntent } from './course-planner.js';
+import { accessToken, currentUser, profile, signIn, signOut, signUp } from './auth-client.js';
 import { icon } from './icons.js';
 import { btn, chips, esc, field, fmt, header, id, metric, options, section, tag } from './ui.js';
-import { renderGoogleMaps } from './google-maps.js';
+import { renderGoogleMaps } from './google-maps.js?v=20261212-2';
 
 'use strict';
 const app=document.querySelector('#app');
 const dialog=document.querySelector('#dialog');
 const nav=[['home','홈','home'],['map','코스·지도','map'],['crew','크루','people'],['shorts','숏츠·릴스','video'],['donate','기부·스토어','heart'],['sos','SOS','aid']];
-const modes={moto:'오토바이',bike:'자전거',running:'러닝',transit:'대중교통',yacht:'요트',fish:'낚시'};
+const modes={moto:'오토바이',bike:'자전거',running:'러닝',transit:'대중교통'};
 const themes={market:'전통시장',festival:'지역축제',wellness:'웰니스',food:'로컬 미식'};
 const times={weekend:'주말',evening:'저녁',both:'주말 저녁',today:'오늘'};
 const langs={any:'조건 없음',foreign:'외국어',en:'영어',ja:'일본어',zh:'중국어'};
@@ -28,10 +28,12 @@ const storageKey='seoul-ride-local-care-v1';
 const defaults={points:12400,records:[],donations:[],crews:defaultCrews,membership:{},attendance:[],coupons:[],visits:[]};
 let data;
 try{data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}}catch{data=structuredClone(defaults)}
-let form={query:'',mode:'auto',time:'auto',theme:'auto',lang:'auto'};
-let plan=null,routeId='river',run=0,demoRide=null,crewId=null,role='visitor',donationTab='challenge',toastTimer;
+let form={query:'',mode:'',time:'',theme:'',lang:''};
+let plan=null,livePlan=null,routeId='river',run=0,demoRide=null,crewId=null,role='visitor',donationTab='challenge',toastTimer;
 let crewFilters={area:'',sport:'',cause:''};
 let account=null, accountProfile=null;
+let shortsFeed=[{id:'han-river',title:'한강에서 만나는 저녁 라이딩',author:'망원 나이트 롤',course:'한강 노을 & 망원시장',src:'',poster:'assets/han-river.webp'}];
+let pharmacies=[], pharmacyLoading=false;
 const route=()=>fixture.find(r=>r.id===routeId)||fixture[0];
 const currentCrew=()=>data.crews.find(c=>c.id===crewId);
 function save(){try{localStorage.setItem(storageKey,JSON.stringify(data));return true}catch{notify('브라우저 저장 공간을 사용할 수 없어 현재 탭에만 표시합니다.');return false}}
@@ -45,8 +47,8 @@ function home(){
  return '<section class="hero"><div><span class="hero-tag">SEOUL RIDE & LOCAL CARE</span><h1>서울을 달리고,<br><span>동네를 잇다.</span></h1><p>라이딩 코스를 찾고, 지역과 나눔으로 연결하세요.</p></div><span class="hero-credit">한강 풍경 · 생성 이미지</span></section>'+
  '<div class="columns"><div class="stack">'+section('어디로 달려볼까요?',
  '<p class="sub">가고 싶은 곳과 원하는 조건을 알려주세요.</p><form id="search-form"><label class="field" for="query"><span class="sr-only">코스 요청</span><textarea maxlength="300" id="query" name="query" placeholder="예: 주말 저녁에 바이크로 갈 수 있는 전통시장과 가까운 약국을 찾아줘">'+esc(form.query)+'</textarea></label>'+
- '<div class="chiprow">'+chips({auto:'자동',...Object.fromEntries(Object.entries(modes).slice(0,4))},form.mode,'mode')+'</div><input type="hidden" name="mode" value="'+esc(form.mode)+'"><div class="fields">'+field('방문 시간','time',{auto:'자동',...times},form.time)+field('테마','theme',{auto:'자동',...themes},form.theme)+field('의료 언어','lang',{auto:'자동',...langs},form.lang)+'</div><button class="btn wide" type="submit">'+icon('spark')+' 코스 만들기</button></form><div class="examples"><button type="button" class="example" data-action="example" data-val="0">주말 야간 라이딩 예시</button><button type="button" class="example" data-action="example" data-val="1">한강 자전거 예시</button></div>',tag('샘플 데이터','demo'))+
- section('레저별 코스','<div class="features">'+[['moto','bike'],['bike','bike'],['yacht','sail'],['fish','fish']].map(([mode,ic])=>'<button type="button" class="tile" data-action="activity" data-val="'+mode+'">'+icon(ic)+modes[mode]+'</button>').join('')+'</div>')+
+ '<div class="chiprow">'+chips(Object.fromEntries(Object.entries(modes)),form.mode,'mode')+'</div><input type="hidden" name="mode" value="'+esc(form.mode)+'"><div class="fields">'+field('방문 시간','time',{'':'선택 안 함',...times},form.time)+field('테마','theme',{'':'선택 안 함',...themes},form.theme)+field('의료 언어','lang',{'':'선택 안 함',...langs},form.lang)+'</div><button class="btn wide" type="submit">'+icon('spark')+' 코스 만들기</button></form><div class="examples"><button type="button" class="example" data-action="example" data-val="0">주말 야간 라이딩 예시</button><button type="button" class="example" data-action="example" data-val="1">한강 자전거 예시</button></div>',tag('프롬프트 기반','safe'))+
+ section('이동 수단별 코스','<div class="features">'+[['moto','bike'],['bike','bike'],['running','bike'],['transit','map']].map(([mode,ic])=>'<button type="button" class="tile" data-action="activity" data-val="'+mode+'">'+icon(ic)+modes[mode]+'</button>').join('')+'</div>')+
  '</div><div class="stack">'+section('추천 코스',map(item)+'<p class="course-title">'+item.title+'</p><p class="sub">한강 자전거길과 골목 시장을 잇는 코스</p>'+stats(item)+btn('코스 자세히 보기','featured','secondary wide'),tag('한강 · 마포'))+
  section('함께 달리는 크루','<div class="row"><p class="sub" style="margin:0">지역 크루의 라이딩 일정과 공동 기부 목표를 확인하세요.</p>'+btn('크루 찾기','open-crews','secondary')+'</div>')+'</div></div>';
 }
@@ -56,42 +58,75 @@ function map(item,large=false){
  return '<div class="course-map '+(large?'large':'')+'" data-map="'+item.id+'"><canvas aria-hidden="true"></canvas>'+positions.map(([x,y],i)=>'<button type="button" class="map-marker" data-action="marker" data-val="'+item.id+':'+i+'" style="left:'+x+'%;top:'+y+'%" aria-label="'+esc(item.stops[i])+'">'+(i+1)+'</button>').join('')+'<button type="button" class="map-marker medical" data-action="marker" data-val="'+item.id+':3" style="left:69%;top:64%" aria-label="샘플 의료 지점">'+icon('aid')+'</button><span class="map-label">데모 지도 · 길 안내용 아님</span></div>';
 }
 function liveMap(item){
- return '<div class="google-map" data-google-map data-stops="'+esc(JSON.stringify(item.stops))+'" aria-label="'+esc(item.title)+' Google 지도"></div><p class="footnote">Google Places 검색 결과를 기반으로 표시합니다. 실제 운영 정보는 방문 전에 확인하세요.</p>';
+ return '<div class="google-map" data-google-map data-stops="'+esc(JSON.stringify(item.stops))+'" data-route="'+esc(JSON.stringify(item.coordinates||[]))+'" data-mode="'+esc(plan?.intent?.mode||'bike')+'" aria-label="'+esc(item.title)+' Google 지도"></div><p class="footnote">로그인 후 프롬프트와 공공데이터 좌표를 바탕으로 실제 도로 경로를 표시합니다. 도로 상황은 출발 전에 다시 확인하세요.</p>';
 }
-function drawMaps(){ paintCourseMaps(fixture); }
+function drawMaps(){ paintCourseMaps(livePlan ? [...fixture, livePlan.course] : fixture); }
 window.addEventListener('resize', drawMaps);
 const steps=['요청 조건 분석','관광·축제 샘플 조회','운영·통행 조건 검사','의료·로컬 혜택 연결'];
+function list(value){return Array.isArray(value)?value:[]}
+function liveCourse(source){
+ const transit=list(source.subway).slice(0,2).map(x=>x.stationNm).filter(Boolean);
+ const event=list(source.events)[0];
+ const stops=[source.poi,...transit,event?.place].filter(Boolean).filter((x,i,all)=>all.indexOf(x)===i);
+ const coordinates=list(source.routePoints).map(x=>({lat:Number(x.lat||x.mapy),lng:Number(x.lng||x.mapx),name:x.name||x.title||source.poi})).filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lng));
+ return {id:'live',title:source.poi+' 맞춤 라이딩',area:source.poi,km:Math.max(3,stops.length*2.4),min:Math.max(30,stops.length*18),cost:'공공데이터 기반 · 현장 비용 확인',modes:Object.keys(modes),theme:Object.keys(themes),stops:stops.length?stops:[source.poi],coordinates,market:null,route:[[13,66],[28,57],[44,51],[60,43],[76,36],[86,29]]};
+}
+function liveDetails(source){
+ const weather=source.weather||{}, population=source.population||{}, air=source.air||{};
+ const rows=[
+  weather.temp!==undefined&&['날씨',`${weather.temp}℃ · 체감 ${weather.sensibleTemp??'-'}℃ · ${weather.precipitation||'강수 정보 없음'}`],
+  population.congestLvl&&['혼잡도',`${population.congestLvl} · 약 ${population.ppltnMin??'-'}~${population.ppltnMax??'-'}명`],
+  air.airIdx&&['대기질',`${air.airIdx} · PM10 ${air.pm10??'-'} / PM2.5 ${air.pm25??'-'}`],
+ ].filter(Boolean);
+ const event=list(source.events)[0];
+ if(event)rows.push(['문화행사',`${event.title}${event.period?' · '+event.period:''}`]);
+ return '<div class="list">'+rows.map(([name,value])=>'<div class="item"><strong>'+esc(name)+'</strong><small>'+esc(value)+'</small></div>').join('')+'</div>';
+}
 async function makePlan(node){
  setForm(node);
- if(!form.query.trim()&&[form.mode,form.theme,form.time,form.lang].every(x=>x==='auto')){
-  notify('요청을 입력하거나 조건을 선택하세요.');node.querySelector('textarea').focus();return;
+ if(!form.query.trim()){
+  notify('AI에 전달할 요청 문장을 입력하세요.');node.querySelector('textarea').focus();return;
  }
- const token=++run;
-  plan={intent:parseIntent(form),step:0,warnings:[]};
+ const token=await accessToken();
+ if(!token){
+  notify('공공데이터 코스 조회는 로그인 후 이용할 수 있습니다.');
+  go('home');setTimeout(()=>authDialog('signin'),0);return;
+ }
+ const runToken=++run;
+  plan={intent:parseIntent(form),step:0,warnings:[]};livePlan=null;
  go('map');
- for(let i=0;i<steps.length;i++){
+  for(let i=0;i<steps.length;i++){
   await new Promise(resolve=>setTimeout(resolve,170));
-  if(token!==run)return;
+  if(runToken!==run)return;
   plan.step=i+1;
-  if(i===1){const sample=selectSample(plan.intent,fixture);if(sample)routeId=sample.id}
-  if(i===2)plan.warnings=checkConditions(plan.intent,route(),{themes,langs});
+  if(i===1){
+   try{
+    const response=await fetch('/api/playmcp/plan',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({...form,prompt:form.query})});
+    const source=await response.json();
+    if(response.status===401){notify('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');go('home');setTimeout(()=>authDialog('signin'),0);return}
+    if(!response.ok)throw new Error(source.error);
+    livePlan={source,course:liveCourse(source)};routeId='live';
+   }catch(error){plan.warnings.push(error.message||'PlayMCP 데이터를 불러오지 못했습니다.');}
+  }
+  if(i===2)plan.warnings.push(...checkConditions(plan.intent,livePlan?.course||route(),{themes,langs}));
   if(page()==='map')render();
  }
- if(page()==='map')notify('샘플 코스를 만들었습니다.');
+ if(page()==='map')notify(livePlan?'PlayMCP 실시간 데이터를 반영했습니다.':'PlayMCP 데이터를 불러오지 못했습니다.');
 }
 function result(){
- const item=route(), intent=plan?.intent;
+ const item=livePlan?.course||route(), intent=plan?.intent;
  const filters=Object.entries(modes).map(([k,v])=>[k,v]);
  const active=intent?.mode||item.modes[0];
  const complete=!plan||plan.step===steps.length;
  const chipsRow='<div class="chiprow">'+chips(Object.fromEntries(filters),active,'course-mode')+'</div>';
  const stage=plan?section('코스 생성 과정','<ol class="steps" aria-label="코스 생성 진행률">'+steps.map((label,i)=>'<li class="'+(i<plan.step?'done':'')+'">'+(i<plan.step?icon('check'):'· ')+label+'</li>').join('')+'</ol>','<span class="tag" role="status">'+plan.step+' / '+steps.length+'</span>'):'';
- const qualifiers=intent?'<div class="chiprow">'+[modes[intent.mode],[intent.visitDate,intent.time?times[intent.time]:null,intent.exact].filter(Boolean).join(' ')||'방문 시간 미지정',...intent.themes.map(t=>themes[t]),intent.medical,langs[intent.lang]].map(x=>tag(x)).join('')+'</div>':'';
+ const qualifiers=intent?'<div class="chiprow">'+[modes[intent.mode],[intent.visitDate,intent.time?times[intent.time]:null,intent.exact].filter(Boolean).join(' '),...intent.themes.map(t=>themes[t]),intent.medical,langs[intent.lang]].filter(Boolean).map(x=>tag(x)).join('')+'</div>':'';
  if(!complete)return header('코스·지도','요청 조건에 맞는 서울 코스를 탐색합니다.')+qualifiers+'<div class="stack">'+stage+'</div>';
  const warnings=plan?.warnings||[];
- const local=item.market?'<div class="item"><strong>'+item.market+'</strong><small>전통시장 체크포인트 · 시연</small></div>'+btn(data.coupons.includes(item.id)?'데모 쿠폰 받음':'데모 쿠폰 받기','coupon','secondary',data.coupons.includes(item.id)?'disabled':''):'<p class="empty">이 코스의 전통시장 체크포인트는 준비 중입니다.</p>';
+ const local=livePlan?'<p class="sub">인근 따릉이 '+list(livePlan.source.bikes).length+'곳 · 주차장 '+list(livePlan.source.parking).length+'곳 · 지하철역 '+list(livePlan.source.subway).length+'곳을 PlayMCP에서 조회했습니다.</p>':item.market?'<div class="item"><strong>'+item.market+'</strong><small>전통시장 체크포인트 · 시연</small></div>'+btn(data.coupons.includes(item.id)?'데모 쿠폰 받음':'데모 쿠폰 받기','coupon','secondary',data.coupons.includes(item.id)?'disabled':''):'<p class="empty">이 코스의 전통시장 체크포인트는 준비 중입니다.</p>';
  return header('코스·지도','장소, 이동 조건과 주변 안전 정보를 함께 확인하세요.')+chipsRow+qualifiers+
- '<div class="columns"><div class="stack">'+section(item.title,map(item,true)+stats(item)+'<p class="sub">예상 경비 · '+item.cost+'</p><div class="list">'+item.stops.map((stop,i)=>'<div class="item"><strong>'+(i+1)+'. '+stop+'</strong><small>운영시간 확인 필요 · 출처 샘플 데이터</small></div>').join('')+'</div><div class="buttons"><a class="btn secondary" href="https://map.kakao.com/link/search/'+encodeURIComponent(item.stops[0])+'" target="_blank" rel="noopener noreferrer">카카오맵에서 출발지 보기</a>'+btn('코스 링크 복사','share','secondary')+btn('샘플 주행 시작','ride')+'</div>',tag('데모 경로','demo'))+
+ '<div class="columns"><div class="stack">'+section(item.title,map(item,true)+stats(item)+'<p class="sub">예상 경비 · '+item.cost+'</p><div class="list">'+item.stops.map((stop,i)=>'<div class="item"><strong>'+(i+1)+'. '+stop+'</strong><small>'+ (livePlan?'PlayMCP 조회 장소':'운영시간 확인 필요 · 출처 샘플 데이터') +'</small></div>').join('')+'</div><div class="buttons"><a class="btn secondary" href="https://map.kakao.com/link/search/'+encodeURIComponent(item.stops[0])+'" target="_blank" rel="noopener noreferrer">카카오맵에서 출발지 보기</a>'+btn('코스 링크 복사','share','secondary')+btn('샘플 주행 시작','ride')+'</div>',tag(livePlan?'PlayMCP 실시간 데이터':'데모 경로',livePlan?'safe':'demo'))+
+ (livePlan?section('실시간 현황',liveDetails(livePlan.source),tag('기준 '+esc(livePlan.source.weather?.baseDateTime||livePlan.source.population?.baseDateTime||livePlan.source.queriedAt),'safe')):'')+
  section('실제 장소 · Google 지도',liveMap(item),tag('Places 검색','safe'))+
  section('로컬 혜택','<div class="stack">'+local+'</div>')+'</div><div class="stack">'+stage+
  section('조건 확인',warnings.length?'<div class="list">'+warnings.map(w=>'<div class="notice">'+esc(w)+'</div>').join('')+'</div>':'<div class="notice">운영시간과 통행 가능 여부는 방문 전에 확인하세요.</div>')+
@@ -100,7 +135,7 @@ function result(){
 function sos(){
  return header('SOS · 의료 안내','위급 상황에서는 긴급 신고를 우선하세요.')+
  '<section class="callout"><h2>응급 상황은 119에 신고하세요.</h2><p>의료 기관의 위치·운영시간·언어 지원은 출발 전에 확인하세요.</p>'+btn(icon('phone')+' 119 전화 연결','emergency','danger')+'</section>'+
- section('주변 의료 정보','<div class="item"><strong>병원·약국 위치 확인</strong><small>코스 화면에서 샘플 의료 지점을 확인할 수 있습니다.</small><div class="buttons">'+btn('코스·지도 열기','route','secondary')+'</div></div>',tag('시연 데이터','demo'));
+ section('주변 약국','<p class="sub">공공데이터 약국 정보를 지도에 표시합니다.</p><div class="buttons">'+btn(pharmacyLoading?'약국 위치 불러오는 중…':'지도에 약국 열기','pharmacies','secondary',pharmacyLoading?'disabled':'')+'</div>'+(pharmacies.length?'<div class="google-map" data-pharmacy-map data-pharmacies="'+esc(JSON.stringify(pharmacies))+'" aria-label="주변 약국 지도"></div><div class="list">'+pharmacies.slice(0,5).map(p=>'<div class="item"><strong>'+esc(p.name)+'</strong><small>'+esc(p.address||'주소 정보 없음')+'</small></div>').join('')+'</div>':'')+'<p class="footnote">표시 위치와 영업 여부는 방문 전 전화로 확인하세요.</p>',tag('공공데이터','safe'));
 }
 function donation(){
  const earned=data.records.reduce((s,r)=>s+r.points,0), km=data.records.reduce((s,r)=>s+r.km,0);
@@ -115,9 +150,8 @@ function donation(){
  section('기부 신청 내역',ledger?'<div class="list">'+ledger+'</div>':'<p class="empty">기부 전환을 신청하면 여기에 표시됩니다.</p>')+'</div><div class="stack">'+section('크루 기부 랭킹',rankings||'<p class="empty">등록된 크루가 없습니다.</p>',tag('샘플 확정 실적','demo'))+'</div></div>');
 }
 function shorts(){
- return header('숏츠·릴스','크루 라이딩과 로컬 웰니스 콘텐츠를 탐색하세요.')+
- '<div class="columns"><section class="card short-cover">'+tag('콘텐츠 예시','demo')+'<h2>한강에서 만나는 저녁 라이딩</h2><small>크루 라이딩 · 한강 · 망원</small></section><div class="stack">'+section('영상 속 코스','<p class="sub">한강 노을 & 망원시장</p>'+btn('코스 열기','featured','secondary'))+
- section('영상 속 상품','<p class="sub">에어로 선글라스 · 7% 기부 예시</p>'+btn('스토어 보기','store','secondary'))+'</div></div>';
+ const cards=shortsFeed.map(video=>'<article class="card short-card">'+(video.src?'<video controls preload="metadata" src="'+esc(video.src)+'"></video>':'<div class="short-cover" style="background-image:linear-gradient(0deg,#132e24f0,#132e2400),url(\''+esc(video.poster)+'\')">'+tag('콘텐츠 예시','demo')+'</div>')+'<h2>'+esc(video.title)+'</h2><small>'+esc(video.author)+' · '+esc(video.course)+'</small><div class="buttons">'+btn('영상 속 코스','featured','secondary')+'</div></article>').join('');
+ return header('숏츠·릴스','라이딩 영상과 로컬 콘텐츠를 보고 직접 공유하세요.')+'<div class="row">'+tag('동영상 페이지','safe')+btn('동영상 업로드','short-upload')+'</div><div class="short-grid">'+cards+'</div>';
 }
 function crewStatus(c){return role==='admin'?'admin':(data.membership[c.id]||'none')}
 function crewList(){
@@ -268,6 +302,11 @@ function handleAction(action,value){
   case 'share':shareRoute();break;
   case 'safety':go('sos');break;
   case 'route':go('map');break;
+  case 'pharmacies':loadPharmacies();break;
+  case 'short-upload':
+   if(!account){notify('동영상 업로드는 로그인 후 이용할 수 있습니다.');authDialog('signin');return}
+   modal('동영상 업로드',dialogForm('short-upload',input('제목','title','','required maxlength="60"')+'<label class="field">동영상 파일<input name="video" type="file" accept="video/*" required></label><p class="footnote">이 데모에서는 업로드한 영상이 현재 브라우저 탭에서만 재생됩니다.</p>','업로드하고 게시'));
+   break;
   case 'emergency':callEmergency();break;
   case 'ride':rideModal();break;
   case 'crew-ride':rideModal(value);break;
@@ -336,6 +375,18 @@ function handleAction(action,value){
    break;
  }
 }
+async function loadPharmacies(){
+ pharmacyLoading=true;render();
+ try{
+  const token=await accessToken();
+  const response=await fetch('/api/pharmacies',{headers:token?{authorization:'Bearer '+token}:{}});
+  const source=await response.json();
+  if(!response.ok)throw new Error(source.error||'약국 정보를 불러오지 못했습니다.');
+  pharmacies=list(source.pharmacies).filter(x=>Number.isFinite(Number(x.lat))&&Number.isFinite(Number(x.lng)));
+  if(!pharmacies.length)notify('표시할 좌표가 있는 약국 정보가 없습니다.');
+ }catch(error){notify(error.message||'약국 정보를 불러오지 못했습니다.');}
+ finally{pharmacyLoading=false;render();}
+}
 document.addEventListener('click',e=>{
  const target=e.target.closest('button');
  if(!target||target.disabled)return;
@@ -367,6 +418,13 @@ document.addEventListener('submit',async e=>{
     if(kind==='auth-signup'&&!result.session){closeDialog();notify('인증 이메일을 보냈습니다. 이메일 인증 후 로그인하세요.');return}
     await refreshAccount();closeDialog();notify(kind==='auth-signin'?'로그인했습니다.':'회원가입과 로그인이 완료되었습니다.');
    }catch(error){notify(error.message||'인증 요청을 처리하지 못했습니다.');}
+   break;
+  }
+  case 'short-upload':{
+   const file=e.target.querySelector('input[name="video"]')?.files?.[0];
+   if(!file||!file.type.startsWith('video/')){notify('재생 가능한 동영상 파일을 선택하세요.');return}
+   shortsFeed=[{id:id(),title:values.title,author:accountProfile?.nickname||'라이더',course:route().title,src:URL.createObjectURL(file),poster:''},...shortsFeed];
+   closeDialog();go('shorts');notify('동영상을 게시했습니다.');
    break;
   }
   case 'donate':{

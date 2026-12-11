@@ -12,3 +12,4 @@ dialog{border:1px solid var(--line);border-radius:17px;padding:23px;background:v
 .badge.signed-in{background:#dcebcf;color:#24513a}
 .google-map{width:100%;min-height:300px;border-radius:12px;overflow:hidden;background:#e9ece0}.google-map-error{display:grid;place-items:center;min-height:300px;margin:0;padding:20px;text-align:center;color:#58665b;font-size:13px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+.short-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}.short-card{display:flex;flex-direction:column;gap:9px}.short-card h2{font-size:18px}.short-card video,.short-card .short-cover{width:100%;aspect-ratio:9/14;min-height:0;border-radius:11px;object-fit:cover}.short-card .buttons{margin-top:auto}@media(max-width:1150px){.short-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.short-grid{grid-template-columns:1fr}}

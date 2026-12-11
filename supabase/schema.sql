@@ -7,6 +7,17 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- Immutable ledger. balance_after is the user's accumulated point balance.
+create table if not exists public.point_history (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  point_change integer not null,
+  balance_after integer not null check (balance_after >= 0),
+  reason text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists point_history_user_created_at_idx on public.point_history (user_id, created_at desc);
+
 -- Safe to run after the first version of this schema as well.
 alter table public.profiles add column if not exists nickname text;
 update public.profiles
@@ -35,11 +46,17 @@ alter table public.profiles enable row level security;
 drop policy if exists "Users read their own profile" on public.profiles;
 create policy "Users read their own profile" on public.profiles for select to authenticated using ((select auth.uid()) = id);
 
+alter table public.point_history enable row level security;
+drop policy if exists "Users read their own point history" on public.point_history;
+create policy "Users read their own point history" on public.point_history for select to authenticated using ((select auth.uid()) = user_id);
+
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.profiles (id, nickname, email, points)
   values (new.id, coalesce(nullif(new.raw_user_meta_data ->> 'nickname', ''), '라이더'), new.email, 500);
+  insert into public.point_history (user_id, point_change, balance_after, reason)
+  values (new.id, 500, 500, 'welcome_signup');
   return new;
 end;
 $$;
