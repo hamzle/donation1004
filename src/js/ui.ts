@@ -1,0 +1,11 @@
+export const esc=(value: unknown)=>String(value??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]!));
+export const fmt=(value: unknown)=>Number(value).toLocaleString('ko-KR',{maximumFractionDigits:1});
+export const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+export const btn=(label:string,action:string,style='',extra='')=>`<button type="button" class="btn ${style}" data-action="${action}" ${extra}>${label}</button>`;
+export const tag=(label:unknown,style='')=>`<span class="tag ${style}">${esc(label)}</span>`;
+export const chips=(entries:Record<string,string>,value:string,action:string)=>Object.entries(entries).map(([key,label])=>`<button type="button" class="chip" data-action="${action}" data-val="${esc(key)}" aria-pressed="${key===value}">${esc(label)}</button>`).join('');
+export const options=(list:Record<string,string>,selected:string)=>Object.entries(list).map(([key,label])=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(label)}</option>`).join('');
+export const field=(label:string,name:string,list:Record<string,string>,value:string)=>`<label class="field">${label}<select name="${name}">${options(list,value)}</select></label>`;
+export const header=(title:string,description:string)=>`<header class="section-head"><h1>${title}</h1><p>${description}</p></header>`;
+export const section=(title:string,html:string,meta='')=>`<section class="card"><div class="section-title"><h2>${title}</h2>${meta}</div>${html}</section>`;
+export const metric=(label:string,value:string)=>`<div class="metric"><small>${label}</small><b>${value}</b></div>`;
